@@ -26,6 +26,70 @@ local db -- ClassicFriendsListDB
 local off = false -- (Clara loaded: everything left to it)
 
 ---------------------------------------------------------------------------
+-- Who a character is: its WHOLE NAME, first name and surname together ("Lia Moon"), and its GUID ("Player-...").
+-- WoW Forever's names are unique only with their surname (two characters can share a first name, or a surname), and
+-- the game names an addon message's or a chat line's sender by its first name alone ("Lia-Realm"): nothing here tells
+-- a character by its first name or its surname alone. Each word of this addon (and of Clara) says who sends it, its
+-- whole name and GUID after it ("?~Lia Moon~Player-..."); a word saying none, or another's, is no one's. A character
+-- of the list is known by its GUID once seen or heard; another GUID under its name is another character. (Clara's
+-- Identity.lua: the same rules.) Elsewhere than WoW Forever (no surnames), a name is whole alone.
+---------------------------------------------------------------------------
+local Id = {}
+CFL.Id = Id
+function Id.Surnames()
+  local toc = GetBuildInfo and select(4, GetBuildInfo()) or 0
+  if type(toc) == "number" and toc >= 16000 and toc < 20000 then return true end
+  if RegionalUniqueNamesEnabled then
+    local ok, on = pcall(RegionalUniqueNamesEnabled)
+    if ok and on == true then return true end
+  end
+  return false
+end
+function Id.Sep()
+  local consts = Constants and Constants.CharacterNameSeparatorConsts
+  local sep = consts and consts.CHARACTERNAME_SURNAME_SEPARATOR
+  if type(sep) == "string" and not issecret(sep) and sep ~= "" then return sep end
+  return " "
+end
+-- Its name part: any realm off ("Lia Moon-Realm"), spaces made one; nil when none
+function Id.NamePart(text)
+  if type(text) ~= "string" or issecret(text) then return nil end
+  local name = ((text:match("^([^%-]*)") or text):gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s+", " "))
+  if name == "" then return nil end
+  return name
+end
+-- A whole name, first name and surname ("Lia Moon")? Anywhere without surnames, any name is.
+function Id.IsWhole(text)
+  local name = Id.NamePart(text)
+  if not name then return false end
+  if not Id.Surnames() then return true end
+  local sep = Id.Sep():gsub("%p", "%%%0")
+  return name:find("^[^" .. sep .. "]+" .. sep .. "[^" .. sep .. "]") ~= nil
+end
+function Id.IsGUID(guid) return type(guid) == "string" and not issecret(guid) and #guid <= 40 and guid:find("^Player%-") ~= nil end
+function Id.MyGUID()
+  if not UnitGUID then return nil end
+  local ok, guid = pcall(UnitGUID, "player")
+  if ok and Id.IsGUID(guid) then return guid end
+end
+-- Does the name the game gives a sender (its first name alone on WoW Forever, or its whole name) fit this whole name?
+-- Only to turn away a word whose whole name is not its sender's: never to tell who a sender is.
+function Id.Agrees(sender, whole)
+  local s, w = Id.NamePart(sender), Id.NamePart(whole)
+  if not (s and w) then return false end
+  s, w = s:lower(), w:lower()
+  return s == w or w:sub(1, #s + #Id.Sep()) == s .. Id.Sep()
+end
+-- A word received: the word, its sender's whole name and GUID; nil for a word saying no whole name (an older
+-- version's), or another than its sender's
+function Id.Untag(sender, text)
+  if type(text) ~= "string" or issecret(text) then return nil end
+  local body, whole, guid = text:match("^(.-)~([^~]+)~([^~]*)$")
+  if not body or not Id.IsWhole(whole) or not Id.Agrees(sender, whole) then return nil end
+  return body, Id.NamePart(whole), Id.IsGUID(guid) and guid or nil
+end
+
+---------------------------------------------------------------------------
 -- The list (ClassicFriendsListDB.friends: lower-case whole name -> { name = "First Surname" })
 ---------------------------------------------------------------------------
 local function Normal(name)
@@ -137,6 +201,8 @@ function CFL.Add(name)
   name = Normal(name)
   local list = List()
   if not (name and list) then return false end
+  -- (its whole name, first name and surname: a first name alone is no one's, never found online)
+  if not Id.IsWhole(name) then SaySystem(L.WHOLE) return false end
   local key = name:lower()
   if list[key] then
     SaySystem((ERR_FRIEND_ALREADY_S or L.ALREADY):format(list[key].name))
@@ -238,13 +304,20 @@ local function FullName()
     name, surname = UnitName("player")
     if issecret(name) or type(name) ~= "string" or name == "" then return nil end
   end
-  local consts = Constants and Constants.CharacterNameSeparatorConsts
-  local sep = consts and consts.CHARACTERNAME_SURNAME_SEPARATOR
-  if type(sep) == "string" and not issecret(surname) and type(surname) == "string" and surname ~= ""
-    and not name:find(sep, 1, true) then
-    return name .. sep .. surname
+  local sep = Id.Sep()
+  if Id.Surnames() and not issecret(surname) and type(surname) == "string" and surname ~= "" and not name:find(sep, 1, true) then
+    name = name .. sep .. surname
   end
+  -- (its whole name only: without its surname, no one's)
+  if not Id.IsWhole(name) then return nil end
   return name
+end
+-- A word to send: this character's whole name and GUID after it ("?~Lia Moon~Player-..."), its receiver's only way
+-- to tell who sends it; nil while this character's whole name is not known
+function Id.Tag(text)
+  local me = FullName()
+  if not me then return nil end
+  return tostring(text) .. "~" .. me .. "~" .. (Id.MyGUID() or "")
 end
 
 local function IsMe(name)
@@ -252,8 +325,6 @@ local function IsMe(name)
   return type(me) == "string" and type(name) == "string" and me:lower() == name:lower()
 end
 
--- Its first name
-local function GameName(name) return name:match("^(%S+)") or name end
 -- The name the server knows it by: the whole name, first name and surname (WoW Forever's names are unique with
 -- their surname: a whisper to the first name alone finds no one), any realm part off, lower-case
 local function Key(name) return ((name:match("^([^%-]+)") or name):gsub("^%s+", ""):gsub("%s+$", "")):lower() end
@@ -297,7 +368,8 @@ local function KeepMe(level)
   local me, mine = FullName(), Mine()
   if not (me and mine) then return end
   local _, class = UnitClass("player")
-  mine[Key(me)] = { level = tonumber(level) or (UnitLevel and UnitLevel("player")), class = class, at = time and time() }
+  mine[Key(me)] = { level = tonumber(level) or (UnitLevel and UnitLevel("player")), class = class, at = time and time(),
+    guid = Id.MyGUID() }
 end
 CFL.KeepMe = KeepMe
 
@@ -310,6 +382,20 @@ local function OnThisAccount(name)
   return mine ~= nil and mine[Key(name)] ~= nil
 end
 CFL.OnThisAccount = OnThisAccount
+
+-- Records an earlier version kept by a first name alone (this account's characters, the sexes seen): let go, made
+-- again by the character itself (its next login, or seen again). A first name alone tells no one.
+function CFL.Clean()
+  if type(db) ~= "table" then return end
+  for _, field in ipairs({ "chars", "sexes" }) do
+    local t = db[field]
+    if type(t) == "table" then
+      for key in pairs(t) do
+        if type(key) ~= "string" or not Id.IsWhole(key) then t[key] = nil end
+      end
+    end
+  end
+end
 CFL.Elsewhere = OnThisAccount
 
 -- The list's broken names mended from every whole name the addon knows: the characters seen (their sex kept), the
@@ -1745,16 +1831,26 @@ local slowest = 0         -- seconds: the server's slowest recent answer (forgot
 local loads = 0           -- loading screens since login (an answer held in one tells nothing of the server's pace)
 local lastAsked = 0
 
--- The list's character a name points to: by its whole name; a first name alone (no surname heard), the one
--- character of the list with that first name
+-- The list's character a name points to: by its whole name only (a first name alone is no one's)
 local function Listed(key)
-  local byFirst, count = nil, 0
+  if type(key) ~= "string" or not Id.IsWhole(key) then return nil end
   for _, alt in pairs(List() or {}) do
     local own = Key(alt.name)
     if own == key then return alt, own end
-    if not key:find(" ", 1, true) and GameName(own) == key then byFirst, count = alt, count + 1 end
   end
-  if count == 1 then return byFirst, Key(byFirst.name) end
+end
+-- The list's character of a GUID (known once seen or heard), or nil
+function CFL.ByGUID(guid)
+  if not Id.IsGUID(guid) then return nil end
+  for _, alt in pairs(List() or {}) do
+    if alt.guid == guid then return alt, Key(alt.name) end
+  end
+end
+-- Its GUID, as now seen or heard: kept when none was; another one under its name: another character (nil)
+function CFL.FitsGUID(alt, guid)
+  if not Id.IsGUID(guid) then return true end
+  if alt.guid == nil then alt.guid = guid return true end
+  return alt.guid == guid
 end
 
 -- The name as the game writes it, from a name heard whole (its sender's): "Melbeline moon" typed, "Melbeline Moon" heard
@@ -1788,8 +1884,89 @@ local function SetVerdict(key, online, heard)
 end
 CFL.SetVerdict = SetVerdict
 
+---------------------------------------------------------------------------
+-- A /who of a character of the list (Shift+click on its name in the friends window or in the chat, or typed): the
+-- server's answer settles it at once, without waiting for the next question. None found ("0 players total"):
+-- offline, said as the game says it ("... has gone offline"); found (its line in the chat, or in the Who list), by its
+-- whole name: online. Only a /who of one whole name, first name and surname (in quotes or not, after n- or not): a
+-- first name alone may be anyone's.
+---------------------------------------------------------------------------
+CFL.WHO_FOR = 15 -- seconds a /who's answer is still taken for its question
+-- The character of the list a /who asks for (its key), or nil
+function CFL.WhoKey(text)
+  if type(text) ~= "string" or issecret(text) then return nil end
+  text = text:gsub("^%s+", ""):gsub("%s+$", ""):gsub("^[nN]%-", "")
+  text = text:match('^"([^"]*)"$') or text
+  -- (a level, a quote left, a filter of its own: "z-", "g-", "c-"...)
+  if text == "" or text:find('["%d]') or (" " .. text):find("%s%a%-") then return nil end
+  local key = Key(text)
+  if not Id.IsWhole(key) then return nil end
+  local alt, own = Listed(key)
+  return alt and own or nil
+end
+function CFL.WhoSent(text)
+  local key = CFL.WhoKey(text)
+  CFL.whoAsked = key and { key = key, at = GetTime() } or nil
+end
+-- The number a /who's last line gives ("0 players total"), or nil for any other line
+function CFL.WhoTotal(text)
+  if type(text) ~= "string" or issecret(text) then return nil end
+  if not CFL.whoTotal then
+    local format = type(WHO_NUM_RESULTS) == "string" and WHO_NUM_RESULTS or "%d |4player:players; total"
+    local pattern = format:gsub("|4[^;]*;", "\001"):gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")
+    pattern = pattern:gsub("%%%%d", "(%%d+)"):gsub("\001", ".-")
+    CFL.whoTotal = "^" .. pattern .. "$"
+  end
+  return tonumber(text:match(CFL.whoTotal) or "")
+end
+-- The /who asked still waiting for its answer, or nil
+function CFL.WhoPending()
+  local asked = CFL.whoAsked
+  if asked and GetTime() - asked.at <= CFL.WHO_FOR then return asked end
+  CFL.whoAsked = nil
+end
+-- A line of the server while a /who waits: its total (none: offline), or the character's own line (online)
+function CFL.WhoLine(text)
+  local asked = CFL.WhoPending()
+  if not asked or type(text) ~= "string" or issecret(text) then return false end
+  local total = CFL.WhoTotal(text)
+  if total then
+    CFL.whoAsked = nil
+    if total == 0 then SetVerdict(asked.key, false) end
+    return true
+  end
+  local name = text:match("|Hplayer:([^|:]+)")
+  if name and Key(name) == asked.key then
+    CFL.whoAsked = nil
+    SetVerdict(asked.key, true, true)
+    return true
+  end
+  return false
+end
+-- The Who list made (the answer shown in the Who window): none, or the character among them by its whole name
+function CFL.WhoList()
+  local asked = CFL.WhoPending()
+  local F = C_FriendList
+  if not (asked and F and F.GetNumWhoResults and F.GetWhoInfo) then return end
+  local okN, n = pcall(F.GetNumWhoResults)
+  if not okN or type(n) ~= "number" or issecret(n) then return end
+  CFL.whoAsked = nil
+  if n == 0 then SetVerdict(asked.key, false) return end
+  for i = 1, n do
+    local ok, info = pcall(F.GetWhoInfo, i)
+    local name = ok and type(info) == "table" and info.fullName
+    if type(name) == "string" and not issecret(name) and Key(name) == asked.key then
+      SetVerdict(asked.key, true, true)
+      return
+    end
+  end
+end
+
 local function Whisper(to, text)
   if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return false end
+  -- (saying who sends it: this character's whole name and GUID, see "Who a character is")
+  text = Id.Tag(text)
+  if not text then return false end
   local ok, result = pcall(C_ChatInfo.SendAddonMessage, PROBE_PREFIX, text, "WHISPER", to)
   if not ok then return false end
   local codes = Enum and Enum.SendAddonMessageResult
@@ -2035,12 +2212,12 @@ local function WholeName(unit)
     return UnitName(unit)
   end)
   if not ok or issecret(name) or type(name) ~= "string" or name == "" then return nil end
-  local consts = Constants and Constants.CharacterNameSeparatorConsts
-  local sep = consts and consts.CHARACTERNAME_SURNAME_SEPARATOR
-  if type(sep) == "string" and not issecret(surname) and type(surname) == "string" and surname ~= ""
-    and not name:find(sep, 1, true) then
-    return name .. sep .. surname
+  local sep = Id.Sep()
+  if Id.Surnames() and not issecret(surname) and type(surname) == "string" and surname ~= "" and not name:find(sep, 1, true) then
+    name = name .. sep .. surname
   end
+  -- (its whole name only: without its surname, no one's)
+  if not Id.IsWhole(name) then return nil end
   return name
 end
 
@@ -2073,6 +2250,8 @@ local function NoteUnit(unit)
   CFL.Mend(name)
   local alt, own = Listed(Key(name))
   if not alt then return end
+  local okGUID, guid = pcall(UnitGUID, unit)
+  if okGUID and not CFL.FitsGUID(alt, guid) then return end -- (another character of that whole name)
   local okSex, sex = pcall(UnitSex, unit)
   if okSex and not issecret(sex) then KeepSex(alt, own, sex) end
   local okClass, _, class = pcall(UnitClass, unit)
@@ -2098,6 +2277,8 @@ probeEvents:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
       C_Timer.After(PROBE_SETTLE, AskAll)
     end
   elseif event == "CHAT_MSG_SYSTEM" then
+    -- (a /who of one of the list answered: settled at once, above)
+    if CFL.WhoLine(a1) then return end
     -- (a question of ours answered: offline; an answer of ours, or a question asked just before it was heard from:
     -- hidden, saying nothing of it now; any other line: held back, see above)
     local key, ours = TakeAnswer(a1, (select(7, ...)))
@@ -2105,11 +2286,18 @@ probeEvents:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
     local alt, own = Listed(key)
     if alt then SetVerdict(own, false) end
   elseif event == "CHAT_MSG_ADDON" then
-    local prefix, text, channel, sender = a1, a2, a3, a4
+    local prefix, text, channel, from = a1, a2, a3, a4
     if prefix ~= PROBE_PREFIX or channel ~= "WHISPER" then return end
-    if issecret(text) or issecret(sender) or type(text) ~= "string" or type(sender) ~= "string" then return end
+    if issecret(text) or issecret(from) or type(text) ~= "string" or type(from) ~= "string" then return end
+    -- (who sends it: the whole name and GUID it says, fitting the game's sender; an older version's word, saying
+    -- neither, or one saying another's: nothing taken from it, see "Who a character is")
+    local body, sender, guid = Id.Untag(from, text)
+    if not body then return end
+    text = body
+    local to = sender .. (from:match("%-[^%-]+$") or "") -- (answered by its whole name, at its realm)
     CFL.Mend(sender)
     local alt, own = Listed(Key(sender))
+    if alt and not CFL.FitsGUID(alt, guid) then return end -- (another character of that whole name)
     if not alt then
       -- A player not in this list asking: answered all the same (its level, class and zone are what /who tells
       -- anyone), so that a friend who has this one in their list sees it, even while it has not added them back
@@ -2117,7 +2305,7 @@ probeEvents:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
         local key, now = Key(sender), GetTime()
         if key and not (replied[key] and now - replied[key] < REPLY_EVERY) then
           replied[key] = now
-          Answer(sender)
+          Answer(to)
         end
       end
       return
@@ -2130,7 +2318,7 @@ probeEvents:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
       local now = GetTime()
       if replied[own] and now - replied[own] < REPLY_EVERY then return end
       replied[own] = now
-      Answer(sender)
+      Answer(to)
     else
       local level, class, zone = text:match("^I|(%d+)|(%u*)|(.*)$")
       if level then
@@ -2143,6 +2331,8 @@ probeEvents:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
     end
   elseif event == "PLAYER_LEVEL_UP" then
     KeepMe(a1)
+  elseif event == "WHO_LIST_UPDATE" then
+    CFL.WhoList()
   elseif event == "PLAYER_TARGET_CHANGED" then
     NoteUnit("target")
   elseif event == "UPDATE_MOUSEOVER_UNIT" then
@@ -2150,16 +2340,27 @@ probeEvents:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
   elseif event == "GROUP_ROSTER_UPDATE" then
     local raid = IsInRaid and IsInRaid()
     for i = 1, (GetNumGroupMembers and GetNumGroupMembers() or 0) do NoteUnit((raid and "raid" or "party") .. i) end
-  else -- heard in the chat: by its whole name only (a first name alone may be anyone's)
+  else -- heard in the chat: by its GUID, else its whole name (a first name alone may be anyone's)
     if issecret(a2) or type(a2) ~= "string" or a2 == "" then return end
-    CFL.Mend(a2)
-    local heard = Key(a2)
-    local alt, own = Listed(heard)
-    if alt and own == heard then
-      Respell(alt, a2)
+    local guid = select(8, ...)
+    if not Id.IsGUID(guid) then guid = nil end
+    local alt, own = CFL.ByGUID(guid)
+    if not alt then
+      -- (the game's own record of the GUID, when it gives the whole name; else the sender's name, when whole)
+      local heard = a2
+      if guid and GetPlayerInfoByGUID then
+        local okInfo, _, _, _, _, _, name = pcall(GetPlayerInfoByGUID, guid)
+        if okInfo and Id.IsWhole(name) then heard = name end
+      end
+      if not Id.IsWhole(heard) then return end
+      CFL.Mend(heard)
+      alt, own = Listed(Key(heard))
+      if not alt or not CFL.FitsGUID(alt, guid) then return end
+      Respell(alt, heard)
+    end
+    do
       SetVerdict(own, true, true)
       -- (its sex, from the game's word on its sender)
-      local guid = select(8, ...)
       if type(guid) == "string" and not issecret(guid) and GetPlayerInfoByGUID then
         local okInfo, _, class, _, _, sex = pcall(GetPlayerInfoByGUID, guid)
         if okInfo and not issecret(sex) then KeepSex(alt, own, sex) end
@@ -2176,6 +2377,10 @@ local function StartProbes()
   if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then pcall(C_ChatInfo.RegisterAddonMessagePrefix, PROBE_PREFIX) end
   probeEvents:RegisterEvent("CHAT_MSG_SYSTEM")
   probeEvents:RegisterEvent("CHAT_MSG_ADDON")
+  probeEvents:RegisterEvent("WHO_LIST_UPDATE")
+  if C_FriendList and type(C_FriendList.SendWho) == "function" then
+    hooksecurefunc(C_FriendList, "SendWho", function(text) CFL.WhoSent(text) end)
+  end
   for _, event in ipairs(CHAT_PRESENCE) do probeEvents:RegisterEvent(event) end
   local AddFilter = (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or ChatFrame_AddMessageEventFilter
   if AddFilter then AddFilter("CHAT_MSG_SYSTEM", HideOurs) end
@@ -2252,7 +2457,10 @@ function CFL.MenuName(contextData)
       name = name .. " " .. surname
     end
   end
-  return Normal(name)
+  name = Normal(name)
+  -- (its whole name only: a first name alone is no one's)
+  if not (name and Id.IsWhole(name)) then return nil end
+  return name
 end
 
 -- The game's Add Friend submenu in a menu (in it, or in one of its submenus)
@@ -2315,6 +2523,7 @@ events:SetScript("OnEvent", function(self, event, name)
     return
   end
   startedAt = GetTime()
+  CFL.Clean()
   -- (this character's sex kept for the whole account: its other characters show its class's name as it is)
   local me, sexes = WholeName("player"), Sexes()
   if me and sexes and UnitSex then sexes[Key(me)] = UnitSex("player") end

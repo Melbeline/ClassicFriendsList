@@ -31,6 +31,7 @@ local L = {
   REMOVED     = "%s removed from friends.",
   ALREADY     = "%s is already your friend.",
   NOT_LISTED  = "%s is not in the list.",
+  WHOLE       = "Type the character's first name and surname (Lia Moon): a first name alone tells no one.",
   CLARA       = "ClassicFriendsList: Clara is loaded and keeps this same list; ClassicFriendsList stays off.",
   HELP        = "ClassicFriendsList: /cfl add First Surname, /cfl remove First Surname, /cfl list",
   LIST_EMPTY  = "ClassicFriendsList: no character in the list.",
@@ -68,6 +69,7 @@ if locale == "frFR" then
   L.REMOVED = "%s retiré(e) de vos amis."
   L.ALREADY = "%s est déjà dans vos amis."
   L.NOT_LISTED = "%s n'est pas dans la liste."
+  L.WHOLE = "Tapez le prénom et le nom du personnage (Lia Moon) : un prénom seul ne désigne personne."
   L.CLARA = "ClassicFriendsList : Clara est chargé et tient déjà cette liste ; ClassicFriendsList reste éteint."
   L.HELP = "ClassicFriendsList : /cfl add Prénom Nom, /cfl remove Prénom Nom, /cfl list"
   L.LIST_EMPTY = "ClassicFriendsList : aucun personnage dans la liste."
@@ -102,6 +104,7 @@ elseif locale == "deDE" then
   L.REMOVED = "%s von der Freundesliste entfernt."
   L.ALREADY = "%s ist bereits auf deiner Freundesliste."
   L.NOT_LISTED = "%s ist nicht in der Liste."
+  L.WHOLE = "Gib Vor- und Nachnamen des Charakters ein (Lia Moon): ein Vorname allein bezeichnet niemanden."
   L.CLARA = "ClassicFriendsList: Clara ist geladen und führt dieselbe Liste; ClassicFriendsList bleibt aus."
   L.HELP = "ClassicFriendsList: /cfl add Vorname Nachname, /cfl remove Vorname Nachname, /cfl list"
   L.LIST_EMPTY = "ClassicFriendsList: kein Charakter in der Liste."
