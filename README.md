@@ -1,6 +1,6 @@
 # ClassicFriendsList
 
-Characters in the friends list, the classic way, for WoW Forever. Forever's server keeps only Battle.net friends; this addon keeps a list of characters (yours and your friends', for the whole account) and shows them in the game's friends list.
+Characters in the friends list, the classic way, for WoW Forever. Forever's server keeps only Battle.net friends; this addon keeps a list of characters (yours and your friends', for the whole account, one list per world: PvE, PvP, RP, RP-PvP) and shows them in the game's friends list.
 
 **FR** — Des personnages dans la liste d'amis, à l'ancienne, pour WoW Forever.
 
@@ -36,7 +36,8 @@ Characters in the friends list, the classic way, for WoW Forever. Forever's serv
 - **`/cfl`** (ou `/classicfriendslist`) : `/cfl add Prénom Nom`, `/cfl remove Prénom Nom`, `/cfl list`.
 - **`/rl`** recharge l'interface (comme `/reload`).
 - **Avec Clara** : Clara contient déjà ce module, avec la même liste, les mêmes lignes et la même fenêtre. Si Clara est chargé, ClassicFriendsList **reste éteint** (une ligne dans le chat le dit) et garde sa propre liste pour le jour où Clara n'est plus là.
-- La liste est gardée dans `ClassicFriendsListDB`, pour tout le compte.
+- **Une liste par monde (PvE, PvP, RP, RP-PvP)** : un personnage d'un monde n'en rencontre jamais un d'un autre, donc la liste d'un personnage est celle de son monde seulement : un ami du serveur PvP n'apparaît jamais dans la liste d'un personnage PvE, RP ou RP-PvP, et l'inverse. Le monde du personnage joué, c'est le jeu qui le dit (ses règles de jeu). Celui d'un autre : tes personnages disent le leur en se connectant ; un autre, par le numéro de royaume de son GUID, une fois le monde de ce numéro connu (un de tes personnages s'y est connecté) ; jamais deviné. **La liste d'avant** (une seule pour tous les mondes) : chacun de ses personnages est mis dans la liste de son monde dès que ce monde est connu ; en attendant il n'est dans aucune liste, et `/cfl list` les nomme ; vu ou entendu, son GUID dit son monde ; ajouté à nouveau par son nom, il va aussitôt dans la liste du monde où tu joues.
+- La liste est gardée dans `ClassicFriendsListDB`, pour tout le compte (une par monde).
 
 **EN**
 - **The 1.15 Add Friend window, two lines**: the game's **Add Friend** button opens its window in the 1.15 client's look.
@@ -60,9 +61,18 @@ Characters in the friends list, the classic way, for WoW Forever. Forever's serv
 - **Your own characters** keep their level, class (and sex) for the account as each logs in and levels up: another of yours shows them before its addon answers. Kept by first name and surname, with their GUID; what an older version kept under a first name alone is dropped (back at the character's next login). Names take a capital on each word ("Elle Woods"). An accented letter stays whole ("Émilia"). A name an earlier version broke ("▯clair Chazal", or its accented letter lost: "Miss Milia" for "Miss Émilia") gets its spelling back: from the list itself when it kept it whole, else as soon as the addon knows or hears the character by its first name and surname (a whisper, the chat, the target, the group, a Battle.net friend's character, one already seen).
 - **Comings and goings**, additions and removals: said in the chat as the game says them for a friend.
 - **`/cfl add First Surname`**, **`/cfl remove First Surname`**, **`/cfl list`**. **`/rl`** reloads the interface (as `/reload`).
+- **One list per world (PvE, PvP, RP, RP-PvP)**: a character of one world never meets one of another, so a character's list is its world's only (a PvP friend never shows in a PvE, RP or RP-PvP character's list). This character's world is told by the game rules; another's by your own characters as they log in, or by its GUID's realm number once that number's world is known; never guessed. The list of before (one for every world) is held, each of its characters put in its world's list as that world is known (`/cfl list` names the ones held; one added again by its name goes in this world's list at once).
 - **With Clara loaded**, ClassicFriendsList stays off: Clara has the same module. One chat line says so.
 
 Install: copy the `ClassicFriendsList` folder into `World of Warcraft/_forever_/Interface/AddOns/`.
+
+## 1.0.26
+
+- **One list per world (PvE, PvP, RP, RP-PvP)**: a PvP friend never shows in the list of a PvE, RP or RP-PvP character, and the reverse. The list of before is held, each of its characters put in its world's list as that world is known (your own characters as they log in; any other by its GUID's realm number). `/cfl list` names the ones held.
+- **WoW Forever names no realm** (an empty realm name, the whole session): this addon never needed one. The zones and levels of your friends that run Clara were not shown because Clara, on their side, dropped every message without a realm; Clara is fixed too.
+
+- **Une liste par monde (PvE, PvP, RP, RP-PvP)** : un ami du serveur PvP n'apparaît jamais dans la liste d'un personnage PvE, RP ou RP-PvP, et l'inverse. La liste d'avant est mise de côté, chacun de ses personnages placé dans la liste de son monde dès que ce monde est connu (tes personnages en se connectant ; un autre par le numéro de royaume de son GUID). `/cfl list` nomme ceux en attente.
+- **WoW Forever ne donne aucun nom de royaume** (vide, toute la session) : cet addon n'en a jamais eu besoin. La zone et le niveau de tes amis qui ont Clara ne s'affichaient pas parce que Clara, de leur côté, ignorait tout message sans royaume ; Clara est corrigée aussi.
 
 ## 1.0.25
 

@@ -90,7 +90,8 @@ function Id.Untag(sender, text)
 end
 
 ---------------------------------------------------------------------------
--- The list (ClassicFriendsListDB.friends: lower-case whole name -> { name = "First Surname" })
+-- The list: this world's (ClassicFriendsListDB.friendsBy[ruleset].list: lower-case whole name -> { name = "First Surname" };
+-- ClassicFriendsListDB.friends while the game tells no world, see "Worlds" below)
 ---------------------------------------------------------------------------
 local function Normal(name)
   if type(name) ~= "string" or issecret(name) then return nil end
@@ -136,10 +137,177 @@ local function LostAccents(kept, whole)
     and Plain(kept) == Plain(whole)
 end
 
+---------------------------------------------------------------------------
+-- Worlds: WoW Forever's rulesets, PvE, PvP, RP and RP-PvP. A character of one is never met in another: the list is
+-- this character's world's only (a PvP friend never shows in the list of a PvE, RP or RP-PvP character). This
+-- character's world is told by the game (its game rules; a realm's name where one is given). Another's is known as
+-- the player's own characters log in (each tells its own, and its GUID's realm number with it: "Player-6949-..."),
+-- and for any other from its GUID's realm number, once that number's world is known; never guessed. The list of
+-- before (one for every world: ClassicFriendsListDB.friends) is held, each of its characters put in its world's list
+-- as that world is known (one added again by its name: in this world's at once). Clara: the same (AltFriends.lua).
+---------------------------------------------------------------------------
+local World = {}
+CFL.World = World
+-- A realm's name as WoW Forever gave one before ("CAMWOW EU5 Realm 6 PvP"): its ruleset, the last word of it
+function World.OfRealm(realm)
+  if type(realm) ~= "string" or issecret(realm) then return nil end
+  local r = realm:gsub("[%s%-_]", ""):lower()
+  if r:find("rppvp$") or r:find("pvprp$") then return "RPPvP" end
+  if r:find("pvp$") then return "PvP" end
+  if r:find("rp$") then return "RP" end
+  if r:find("pve$") then return "PvE" end
+  return nil
+end
+local RULES = { hardcore = "HardcoreRuleset", rp = "RPRuleset", pvp = "PvPRuleset" }
+-- This character's world, nil when the game tells none
+function World.Here()
+  local rules = Enum and Enum.GameRule
+  local on, told = {}, false
+  if type(rules) == "table" and C_GameRules and C_GameRules.IsGameRuleActive then
+    for what, name in pairs(RULES) do
+      if rules[name] ~= nil then
+        local ok, active = pcall(C_GameRules.IsGameRuleActive, rules[name])
+        if ok and not issecret(active) then on[what], told = active == true, true end
+      end
+    end
+  end
+  if told then
+    if on.hardcore then return "Hardcore" end
+    return (on.rp and on.pvp) and "RPPvP" or on.rp and "RP" or on.pvp and "PvP" or "PvE"
+  end
+  local ok, realm = false, nil
+  if GetRealmName then ok, realm = pcall(GetRealmName) end
+  return ok and World.OfRealm(realm) or nil
+end
+-- What is known: ClassicFriendsListDB.rulesets.c (lower-case whole name -> world), .s (a GUID's realm number -> world;
+-- false: two told, not known)
+local function Rules()
+  if type(db) ~= "table" then return nil end
+  if type(db.rulesets) ~= "table" then db.rulesets = {} end
+  local r = db.rulesets
+  if type(r.c) ~= "table" then r.c = {} end
+  if type(r.s) ~= "table" then r.s = {} end
+  return r
+end
+function World.Server(guid)
+  if type(guid) ~= "string" or issecret(guid) then return nil end
+  return guid:match("^Player%-(%d+)%-")
+end
+-- One of the player's characters told its world (sure: as it logged in)
+function World.Learn(name, guid, ruleset, sure)
+  local r, low = Rules(), Id.NamePart(name)
+  if not (r and type(ruleset) == "string") then return end
+  low = low and low:lower()
+  if low and Id.IsWhole(low) and (sure or not r.c[low]) then r.c[low] = ruleset end
+  local server = World.Server(guid)
+  if not server then return end
+  if sure or r.s[server] == nil then r.s[server] = ruleset
+  elseif r.s[server] ~= ruleset then r.s[server] = false end
+end
+-- A character's world (its whole name, its GUID when known), or nil: told by itself, or by its GUID's realm number
+function World.Of(name, guid)
+  local r, low = Rules(), Id.NamePart(name)
+  if not (r and low) then return nil end
+  low = low:lower()
+  if r.c[low] then return r.c[low] end
+  local own = type(db.chars) == "table" and db.chars[low]
+  if type(own) == "table" then
+    if type(own.ru) == "string" then return own.ru end
+    guid = guid or own.guid
+  end
+  local server = World.Server(guid)
+  return server and r.s[server] or nil
+end
+-- A world's list (made when make)
+function World.List(ruleset, make)
+  if type(db) ~= "table" or type(ruleset) ~= "string" then return nil end
+  if type(db.friendsBy) ~= "table" then
+    if not make then return nil end
+    db.friendsBy = {}
+  end
+  local b = db.friendsBy[ruleset]
+  if type(b) ~= "table" then
+    if not make then return nil end
+    b = {}
+    db.friendsBy[ruleset] = b
+  end
+  if type(b.list) ~= "table" then b.list = {} end
+  return b.list
+end
+-- The list of before: held, then each of its characters put in its world's list as that world is known (looked at
+-- again every few seconds while some are held); how many were put
+World.PLACE_EVERY = 10
+function World.Place(force)
+  if type(db) ~= "table" or not World.Here() then return 0 end
+  local now = GetTime and GetTime() or 0
+  if not force and World.placedAt and now - World.placedAt < World.PLACE_EVERY then return 0 end
+  World.placedAt = now
+  if type(db.friends) == "table" then
+    local held = type(db.friendsHeld) == "table" and db.friendsHeld or {}
+    for key, alt in pairs(db.friends) do
+      if type(key) == "string" and type(alt) == "table" and held[key] == nil then held[key] = alt end
+    end
+    db.friendsHeld, db.friends = held, nil
+  end
+  local held, n = db.friendsHeld, 0
+  if type(held) ~= "table" then return 0 end
+  for key, alt in pairs(held) do
+    if type(key) ~= "string" or type(alt) ~= "table" or type(alt.name) ~= "string" then held[key] = nil
+    else
+      local ruleset = World.Of(alt.name, alt.guid)
+      if ruleset then
+        local list = World.List(ruleset, true)
+        if not list[key] then list[key] = alt; n = n + 1 end
+        held[key] = nil
+      end
+    end
+  end
+  if next(held) == nil then db.friendsHeld = nil end
+  return n
+end
+-- The ones held (their world not known yet): names, sorted
+function World.Held()
+  local out = {}
+  for _, alt in pairs(type(db) == "table" and type(db.friendsHeld) == "table" and db.friendsHeld or {}) do
+    if type(alt) == "table" and type(alt.name) == "string" then out[#out + 1] = alt.name end
+  end
+  table.sort(out)
+  return out
+end
+-- One held, seen or heard: its GUID kept (its realm number tells its world, once known)
+function World.Heard(name, guid)
+  local held, low = type(db) == "table" and db.friendsHeld, Id.NamePart(name)
+  if type(held) ~= "table" or not low or not Id.IsGUID(guid) then return end
+  local alt = held[low:lower()]
+  if type(alt) ~= "table" or alt.guid ~= nil then return end
+  alt.guid = guid
+  if World.Place(true) > 0 and CFL.Refresh then CFL.Refresh() end
+end
+-- One held, added again by its name: taken back, into this world's list (nil when not held)
+function World.Take(key)
+  local held = type(db) == "table" and db.friendsHeld
+  local alt = type(held) == "table" and held[key]
+  if type(alt) ~= "table" then return nil end
+  held[key] = nil
+  if next(held) == nil then db.friendsHeld = nil end
+  return alt
+end
+
+-- This world's list (the list of before while the game tells no world); nil before the saved data is read
+local function Here()
+  if type(db) ~= "table" then return nil end
+  local ruleset = World.Here()
+  if not ruleset then
+    if type(db.friends) ~= "table" then db.friends = {} end
+    return db.friends
+  end
+  World.Place()
+  return World.List(ruleset, true)
+end
+
 local function List()
-  if not db then return nil end
-  if type(db.friends) ~= "table" then db.friends = {} end
-  local list, moved = db.friends, nil
+  local list, moved = Here(), nil
+  if not list then return nil end
   for key, alt in pairs(list) do
     if type(key) ~= "string" or type(alt) ~= "table" or type(alt.name) ~= "string" then list[key] = nil
     else
@@ -208,7 +376,9 @@ function CFL.Add(name)
     SaySystem((ERR_FRIEND_ALREADY_S or L.ALREADY):format(list[key].name))
     return false
   end
-  list[key] = { name = name }
+  local alt = World.Here() and World.Take(key) or {} -- (one held: back, with what was known of it)
+  alt.name = name
+  list[key] = alt
   SaySystem((ERR_FRIEND_ADDED_S or L.ADDED):format(name))
   CFL.Refresh()
   return true
@@ -368,8 +538,10 @@ local function KeepMe(level)
   local me, mine = FullName(), Mine()
   if not (me and mine) then return end
   local _, class = UnitClass("player")
+  local ruleset = World.Here()
   mine[Key(me)] = { level = tonumber(level) or (UnitLevel and UnitLevel("player")), class = class, at = time and time(),
-    guid = Id.MyGUID() }
+    guid = Id.MyGUID(), ru = ruleset }
+  if ruleset then World.Learn(me, Id.MyGUID(), ruleset, true) end -- (its world, and its GUID's realm number's)
 end
 CFL.KeepMe = KeepMe
 
@@ -2249,8 +2421,11 @@ local function NoteUnit(unit)
   if not name then return end
   CFL.Mend(name)
   local alt, own = Listed(Key(name))
-  if not alt then return end
   local okGUID, guid = pcall(UnitGUID, unit)
+  if not alt then
+    if okGUID then World.Heard(name, guid) end -- (one held: its world, from its GUID)
+    return
+  end
   if okGUID and not CFL.FitsGUID(alt, guid) then return end -- (another character of that whole name)
   local okSex, sex = pcall(UnitSex, unit)
   if okSex and not issecret(sex) then KeepSex(alt, own, sex) end
@@ -2299,6 +2474,7 @@ probeEvents:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
     local alt, own = Listed(Key(sender))
     if alt and not CFL.FitsGUID(alt, guid) then return end -- (another character of that whole name)
     if not alt then
+      World.Heard(sender, guid) -- (one held: its world, from its GUID)
       -- A player not in this list asking: answered all the same (its level, class and zone are what /who tells
       -- anyone), so that a friend who has this one in their list sees it, even while it has not added them back
       if text == "?" then
@@ -2355,7 +2531,8 @@ probeEvents:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, ...)
       if not Id.IsWhole(heard) then return end
       CFL.Mend(heard)
       alt, own = Listed(Key(heard))
-      if not alt or not CFL.FitsGUID(alt, guid) then return end
+      if not alt then World.Heard(heard, guid) return end -- (one held: its world, from its GUID)
+      if not CFL.FitsGUID(alt, guid) then return end
       Respell(alt, heard)
     end
     do
@@ -2423,11 +2600,16 @@ SlashCmdList.CLASSICFRIENDSLIST = function(msg)
     CFL.Remove(rest)
   elseif word == "list" then
     local all = Sorted()
-    if #all == 0 then SaySystem(L.LIST_EMPTY) return end
-    SaySystem(L.LIST_HEAD:format(#all))
-    for _, alt in ipairs(all) do
-      SaySystem("  " .. alt.name .. " - " .. (CFL.Online(alt.name) and L.ONLINE or (FRIENDS_LIST_OFFLINE or "Offline")))
+    if #all == 0 then SaySystem(L.LIST_EMPTY)
+    else
+      SaySystem(L.LIST_HEAD:format(#all))
+      for _, alt in ipairs(all) do
+        SaySystem("  " .. alt.name .. " - " .. (CFL.Online(alt.name) and L.ONLINE or (FRIENDS_LIST_OFFLINE or "Offline")))
+      end
     end
+    -- (the list of before's characters whose world is not known yet: in no list till then)
+    local held = World.Held()
+    if #held > 0 then SaySystem(L.HELD:format(table.concat(held, ", "))) end
   else
     SaySystem(L.HELP)
   end
@@ -2527,11 +2709,12 @@ events:SetScript("OnEvent", function(self, event, name)
   -- (this character's sex kept for the whole account: its other characters show its class's name as it is)
   local me, sexes = WholeName("player"), Sexes()
   if me and sexes and UnitSex then sexes[Key(me)] = UnitSex("player") end
-  KeepMe()
   if not db then
     if type(ClassicFriendsListDB) ~= "table" then ClassicFriendsListDB = {} end
     db = ClassicFriendsListDB
   end
+  KeepMe()
+  World.Place(true) -- (the list of before: each one whose world is now known, in its world's list)
   List()
   Hook()
   CFL.HookUnitMenus()

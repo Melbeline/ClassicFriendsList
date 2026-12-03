@@ -36,6 +36,7 @@ local L = {
   HELP        = "ClassicFriendsList: /cfl add First Surname, /cfl remove First Surname, /cfl list",
   LIST_EMPTY  = "ClassicFriendsList: no character in the list.",
   LIST_HEAD   = "ClassicFriendsList: %d character(s):",
+  HELD        = "ClassicFriendsList: held until their world (PvE, PvP, RP, RP-PvP) is known, in no list till then (add one again by its name to put it in this world's list): %s",
 }
 
 local locale = GetLocale and GetLocale()
@@ -74,6 +75,7 @@ if locale == "frFR" then
   L.HELP = "ClassicFriendsList : /cfl add Prénom Nom, /cfl remove Prénom Nom, /cfl list"
   L.LIST_EMPTY = "ClassicFriendsList : aucun personnage dans la liste."
   L.LIST_HEAD = "ClassicFriendsList : %d personnage(s) :"
+  L.HELD = "ClassicFriendsList : en attente de leur monde (PvE, PvP, RP, RP-PvP), dans aucune liste d'ici là (ajoutez-en un à nouveau par son nom pour le mettre dans la liste de ce monde) : %s"
 elseif locale == "deDE" then
   L.LINE_TITLE = "Zeile des Addons ClassicFriendsList"
   L.FILL = "Charaktername: klassischer Freund"
@@ -109,6 +111,7 @@ elseif locale == "deDE" then
   L.HELP = "ClassicFriendsList: /cfl add Vorname Nachname, /cfl remove Vorname Nachname, /cfl list"
   L.LIST_EMPTY = "ClassicFriendsList: kein Charakter in der Liste."
   L.LIST_HEAD = "ClassicFriendsList: %d Charakter(e):"
+  L.HELD = "ClassicFriendsList: zurückgehalten, bis ihre Welt (PvE, PvP, RP, RP-PvP) bekannt ist, bis dahin in keiner Liste (einen erneut mit seinem Namen hinzufügen, um ihn in die Liste dieser Welt zu setzen): %s"
 end
 
 ns.L = L
